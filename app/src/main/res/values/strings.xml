@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Talabalar Turar Joyi</string>
+    <string name="webview_loading">Yuklanmoqda...</string>
+    <string name="no_internet">Internet yo\'q! Iltimos, internetni tekshiring.</string>
+    <string name="choose_file">Rasm tanlang</string>
+    <string name="permission_required">Ba\'zi ruxsatlar talab qilinadi</string>
+    <string name="loading">Yuklanmoqda...</string>
+    <string name="error">Xatolik</string>
+    <string name="success">Muvaffaqiyatli</string>
+</resources>
