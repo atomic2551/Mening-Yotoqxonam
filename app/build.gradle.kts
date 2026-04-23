@@ -66,6 +66,10 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
 
+    // Location (joylashuvga asoslangan davomat)
+    implementation(libs.play.services.location)
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
+
     // XML (optional, agar ishlatsang)
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
