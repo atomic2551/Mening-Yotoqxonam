@@ -1,55 +1,40 @@
-import { redirect } from "next/navigation"
-import { SiteHeader } from "@/components/site-header"
-import { createClient } from "@/lib/supabase/server"
+import type { Metadata } from "next"
+import Link from "next/link"
+import { notFound, redirect } from "next/navigation"
+import { Page } from "@/components/page"
+import { getSession, unwrap } from "@/lib/auth"
+import { fetchRooms, hasSpace } from "@/lib/rooms"
+import { isUuid } from "@/lib/validate"
 import { ApplyForm } from "./apply-form"
 
-export const dynamic = "force-dynamic"
+export const metadata: Metadata = { title: "Ariza berish" }
 
-export default async function ApplyPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ dormitoryId?: string }>
-}) {
+export default async function ApplyPage({ searchParams }: { searchParams: Promise<{ dormitoryId?: string | string[] }> }) {
   const { dormitoryId } = await searchParams
-  const supabase = await createClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
-  if (!user) redirect("/auth/login")
+  if (!isUuid(dormitoryId)) redirect("/dormitories")
+  const { supabase, user, profile } = await getSession()
+  if (!user) redirect(`/auth/login?next=${encodeURIComponent(`/apply?dormitoryId=${dormitoryId}`)}`)
 
-  const { data: dormitories } = await supabase
-    .from("dormitories")
-    .select("id, name, university")
-    .order("name")
-
-  const { data: rooms } = await supabase
-    .from("rooms")
-    .select("id, dormitory_id, room_number, capacity, occupied, price")
-    .order("room_number")
+  const [dormRes, rooms] = await Promise.all([
+    supabase.from("dormitories").select("id, name, is_active").eq("id", dormitoryId).maybeSingle(),
+    fetchRooms([dormitoryId]),
+  ])
+  const dorm = unwrap(dormRes)
+  if (!dorm?.is_active) notFound()
+  const complete = profile?.full_name && profile.phone && profile.gender
 
   return (
-    <div className="min-h-screen flex flex-col">
-      <SiteHeader />
-      <main className="flex-1">
-        <div className="border-b border-border bg-muted/30">
-          <div className="mx-auto max-w-3xl px-4 py-10">
-            <h1 className="text-3xl font-semibold tracking-tight mb-2">
-              Ariza berish
-            </h1>
-            <p className="text-muted-foreground leading-relaxed">
-              Yotoqxona va xonani tanlab, arizangizni yuboring.
-            </p>
+    <Page title="Ariza berish" description={dorm.name}>
+      <div className="max-w-xl rounded-xl border border-border bg-card p-6">
+        {complete ? (
+          <ApplyForm dormitoryId={dorm.id} rooms={rooms.filter(hasSpace)} />
+        ) : (
+          <div className="flex flex-col items-start gap-4 text-sm">
+            <p>Ariza berishdan oldin profilingizda ism, telefon va jinsni to&apos;ldiring.</p>
+            <Link href="/profile" className="rounded-md bg-primary px-4 py-2 font-medium text-primary-foreground">Profilni to&apos;ldirish</Link>
           </div>
-        </div>
-        <div className="mx-auto max-w-3xl px-4 py-10">
-          <ApplyForm
-            userId={user.id}
-            initialDormitoryId={dormitoryId ?? ""}
-            dormitories={dormitories ?? []}
-            rooms={rooms ?? []}
-          />
-        </div>
-      </main>
-    </div>
+        )}
+      </div>
+    </Page>
   )
 }

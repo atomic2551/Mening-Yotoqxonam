@@ -8,8 +8,8 @@ const inter = Inter({
 })
 
 export const metadata: Metadata = {
-  title: "Mening Yotoqxonam",
-  description: "Talabalar yotoqxonasini shaffof va raqamli boshqarish tizimi",
+  title: { default: "Mening Yotoqxonam", template: "%s | Mening Yotoqxonam" },
+  description: "Yotoqxonaga onlayn ariza, xonalar va davomat",
 }
 
 export const viewport: Viewport = {
