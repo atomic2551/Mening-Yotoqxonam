@@ -4,23 +4,14 @@ import {
   ArrowLeft,
   CheckCircle2,
   MapPin,
-  Star,
   Users,
-  Wifi,
 } from "lucide-react"
 import { SiteHeader } from "@/components/site-header"
-import { createClient } from "@/lib/supabase/server"
+import { getSession, unwrap } from "@/lib/auth"
+import { fetchRooms } from "@/lib/rooms"
 import { Badge } from "@/components/ui/badge"
-
-export const dynamic = "force-dynamic"
-
-type Room = {
-  id: string
-  room_number: string
-  capacity: number
-  occupied: number
-  price: number | null
-}
+import { formatSum } from "@/lib/utils"
+import { isUuid } from "@/lib/validate"
 
 export default async function DormitoryDetailPage({
   params,
@@ -28,26 +19,15 @@ export default async function DormitoryDetailPage({
   params: Promise<{ id: string }>
 }) {
   const { id } = await params
-  const supabase = await createClient()
-
-  const { data: dorm } = await supabase
-    .from("dormitories")
-    .select("*")
-    .eq("id", id)
-    .maybeSingle()
-
-  if (!dorm) {
-    notFound()
-  }
-
-  const { data: rooms } = await supabase
-    .from("rooms")
-    .select("*")
-    .eq("dormitory_id", id)
-    .order("room_number")
-
-  const amenities: string[] = Array.isArray(dorm.amenities) ? dorm.amenities : []
-  const roomList = (rooms ?? []) as Room[]
+  if (!isUuid(id)) notFound()
+  const { supabase } = await getSession()
+  const [dormRes, roomList] = await Promise.all([
+    supabase.from("dormitories").select("*").eq("id", id).maybeSingle(),
+    fetchRooms([id]),
+  ])
+  const dorm = unwrap(dormRes)
+  if (!dorm) notFound()
+  const amenities = Array.isArray(dorm.amenities) ? dorm.amenities.map(String) : []
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -64,18 +44,12 @@ export default async function DormitoryDetailPage({
           </Link>
         </div>
 
-        <div className="mx-auto max-w-6xl px-4">
-          <div className="relative h-64 md:h-80 w-full overflow-hidden rounded-2xl bg-muted">
-            {dorm.image_url ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={dorm.image_url}
-                alt={dorm.name}
-                className="h-full w-full object-cover"
-              />
-            ) : null}
+        {dorm.image_url && (
+          <div className="mx-auto max-w-6xl px-4">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={dorm.image_url} alt={dorm.name} referrerPolicy="no-referrer" className="h-64 w-full rounded-2xl bg-muted object-cover md:h-80" />
           </div>
-        </div>
+        )}
 
         <div className="mx-auto max-w-6xl px-4 py-8 grid gap-8 lg:grid-cols-3">
           <div className="lg:col-span-2 flex flex-col gap-8">
@@ -88,14 +62,6 @@ export default async function DormitoryDetailPage({
                   <Badge variant="secondary">
                     {dorm.gender === "male" ? "Erkaklar" : "Ayollar"}
                   </Badge>
-                )}
-                {dorm.rating != null && (
-                  <div className="flex items-center gap-1 text-sm">
-                    <Star className="h-4 w-4 fill-primary text-primary" />
-                    <span className="font-medium">
-                      {Number(dorm.rating).toFixed(1)}
-                    </span>
-                  </div>
                 )}
               </div>
               <h1 className="text-3xl md:text-4xl font-semibold tracking-tight text-balance">
@@ -170,7 +136,7 @@ export default async function DormitoryDetailPage({
                         {r.price != null && (
                           <div className="text-sm">
                             <span className="font-semibold">
-                              {Number(r.price).toLocaleString("uz-UZ")}
+                              {formatSum(r.price)}
                             </span>
                             <span className="text-muted-foreground">
                               {" "}
@@ -194,9 +160,7 @@ export default async function DormitoryDetailPage({
                 </span>
                 <span className="text-2xl font-semibold">
                   {dorm.price_min != null && dorm.price_max != null
-                    ? `${Number(dorm.price_min).toLocaleString(
-                        "uz-UZ",
-                      )} - ${Number(dorm.price_max).toLocaleString("uz-UZ")}`
+                    ? `${formatSum(dorm.price_min)} - ${formatSum(dorm.price_max)}`
                     : "Narx ko'rsatilmagan"}
                 </span>
                 <span className="text-sm text-muted-foreground">
@@ -221,19 +185,16 @@ export default async function DormitoryDetailPage({
                 </div>
               </div>
 
-              {amenities.includes("Wi-Fi") && (
-                <div className="flex items-center gap-2 text-sm text-muted-foreground pt-2 border-t border-border">
-                  <Wifi className="h-4 w-4" />
-                  Wi-Fi mavjud
-                </div>
+              {dorm.is_active ? (
+                <Link
+                  href={`/apply?dormitoryId=${dorm.id}`}
+                  className="mt-2 block rounded-md bg-primary px-4 py-3 text-center text-sm font-medium text-primary-foreground hover:bg-primary/90"
+                >
+                  Ariza berish
+                </Link>
+              ) : (
+                <p className="mt-2 text-sm text-muted-foreground">Hozir ariza qabul qilinmayapti.</p>
               )}
-
-              <Link
-                href={`/apply?dormitoryId=${dorm.id}`}
-                className="mt-2 block text-center rounded-md bg-primary px-4 py-3 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-              >
-                Ariza berish
-              </Link>
             </div>
           </aside>
         </div>

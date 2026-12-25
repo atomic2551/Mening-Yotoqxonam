@@ -1,247 +1,100 @@
+import type { Metadata } from "next"
 import Link from "next/link"
 import { redirect } from "next/navigation"
-import {
-  CalendarCheck2,
-  CircleCheck,
-  CircleX,
-  FileText,
-  MapPin,
-  Smartphone,
-} from "lucide-react"
-import { SiteHeader } from "@/components/site-header"
-import { createClient } from "@/lib/supabase/server"
-import { Badge } from "@/components/ui/badge"
-import { formatUzDate, formatUzDateTime } from "@/lib/utils"
+import { Empty, Page, Panel } from "@/components/page"
+import { StatusBadge } from "@/components/status-badge"
+import { getSession, unwrap } from "@/lib/auth"
+import { formatUzDate, formatUzDateTime, todayInTashkent } from "@/lib/utils"
+import { CancelApplication } from "./cancel-application"
 
-export const dynamic = "force-dynamic"
+export const metadata: Metadata = { title: "Kabinet" }
 
 export default async function DashboardPage() {
-  const supabase = await createClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+  const { supabase, user, profile } = await getSession()
+  if (!user) redirect("/auth/login?next=/dashboard")
 
-  if (!user) redirect("/auth/login")
-
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("*")
-    .eq("id", user.id)
-    .maybeSingle()
-
-  const { data: attendanceRows } = await supabase
-    .from("attendance")
-    .select("*, dormitories(name)")
-    .eq("user_id", user.id)
-    .order("date", { ascending: false })
-    .limit(30)
-
-  const { data: applications } = await supabase
-    .from("applications")
-    .select("*, dormitories(name), rooms(room_number)")
-    .eq("user_id", user.id)
-    .order("created_at", { ascending: false })
-    .limit(5)
-
-  const attendance = attendanceRows ?? []
-  const present = attendance.filter((a) => a.is_inside).length
-  const total = attendance.length
-  const latest = attendance[0]
-
-  const today = new Date().toISOString().slice(0, 10)
-  const todayRow = attendance.find((a) => a.date === today)
+  const [residencyRes, applicationsRes, attendanceRes] = await Promise.all([
+    supabase.from("residencies").select("start_date, rooms(room_number), dormitories(name, address, checkin_start, checkin_end)")
+      .eq("user_id", user.id).is("end_date", null).maybeSingle(),
+    supabase.from("applications").select("id, status, created_at, admin_note, dormitories(name), rooms(room_number)")
+      .eq("user_id", user.id).order("created_at", { ascending: false }).limit(10),
+    supabase.from("attendance").select("id, date, is_inside, distance_m, checked_at")
+      .eq("user_id", user.id).order("date", { ascending: false }).limit(30),
+  ])
+  const residency = unwrap(residencyRes)
+  const applications = unwrap(applicationsRes)
+  const attendance = unwrap(attendanceRes)
+  const today = attendance.find((a) => a.date === todayInTashkent())
+  const statusOf = (inside: boolean) => (inside ? "present" : "absent")
 
   return (
-    <div className="min-h-screen flex flex-col">
-      <SiteHeader />
-
-      <main className="flex-1">
-        <div className="border-b border-border bg-muted/30">
-          <div className="mx-auto max-w-6xl px-4 py-10">
-            <div className="flex flex-col gap-2">
-              <h1 className="text-3xl font-semibold tracking-tight">
-                Salom, {profile?.full_name ?? user.email}
-              </h1>
-              <p className="text-muted-foreground leading-relaxed">
-                Davomatingiz, arizalaringiz va hisob ma&apos;lumotlari.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <div className="mx-auto max-w-6xl px-4 py-10 grid gap-6 lg:grid-cols-3">
-          <div className="lg:col-span-2 flex flex-col gap-6">
-            <div className="rounded-xl border border-border bg-card p-6">
-              <div className="flex items-center justify-between mb-4">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                    <CalendarCheck2 className="h-5 w-5" />
-                  </div>
-                  <div>
-                    <h2 className="font-semibold">Bugungi davomat</h2>
-                    <p className="text-xs text-muted-foreground">
-                      {formatUzDate(today)}
-                    </p>
-                  </div>
-                </div>
-                {todayRow ? (
-                  <Badge
-                    variant={todayRow.is_inside ? "success" : "destructive"}
-                  >
-                    {todayRow.is_inside ? "BOR" : "YO'Q"}
-                  </Badge>
-                ) : (
-                  <Badge variant="outline">Hali belgilanmagan</Badge>
-                )}
-              </div>
-
-              {todayRow ? (
-                <div className="rounded-lg border border-border bg-muted/40 p-4 flex items-center gap-3">
-                  <MapPin className="h-4 w-4 text-muted-foreground" />
-                  <div className="text-sm flex-1">
-                    <div>
-                      {todayRow.distance_m != null
-                        ? `Masofa: ${Number(todayRow.distance_m).toFixed(0)} m`
-                        : "Masofa ko'rsatilmagan"}
-                    </div>
-                    <div className="text-muted-foreground">
-                      Vaqt: {formatUzDateTime(todayRow.checked_at)}
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <div className="rounded-lg border border-dashed border-border p-4 flex items-start gap-3">
-                  <Smartphone className="h-4 w-4 mt-0.5 text-muted-foreground" />
-                  <div className="text-sm text-muted-foreground">
-                    Bugun hali davomat qayd etilmagan. Android ilovaga kirib
-                    &quot;Davomatni tekshirish&quot; tugmasini bosing.
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="rounded-xl border border-border bg-card p-6">
-              <div className="flex items-center justify-between mb-4">
-                <h2 className="font-semibold">Oxirgi 30 kun tarixi</h2>
-                <div className="text-sm text-muted-foreground">
-                  <span className="font-semibold text-foreground">
-                    {present}
-                  </span>
-                  /{total} kun
-                </div>
-              </div>
-
-              {attendance.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  Davomat yozuvlari topilmadi.
-                </p>
-              ) : (
-                <div className="flex flex-col gap-2">
-                  {attendance.map((a) => (
-                    <div
-                      key={a.id}
-                      className="flex items-center justify-between rounded-lg border border-border px-4 py-2.5 text-sm"
-                    >
-                      <div className="flex items-center gap-3">
-                        {a.is_inside ? (
-                          <CircleCheck className="h-4 w-4 text-success" />
-                        ) : (
-                          <CircleX className="h-4 w-4 text-destructive" />
-                        )}
-                        <span className="font-medium">
-                          {formatUzDate(a.date)}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-3">
-                        {a.distance_m != null && (
-                          <span className="text-muted-foreground text-xs">
-                            {Number(a.distance_m).toFixed(0)} m
-                          </span>
-                        )}
-                        <Badge
-                          variant={a.is_inside ? "success" : "destructive"}
-                        >
-                          {a.is_inside ? "BOR" : "YO'Q"}
-                        </Badge>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-
-          <aside className="flex flex-col gap-6">
-            <div className="rounded-xl border border-border bg-card p-6">
-              <div className="flex items-center gap-3 mb-4">
-                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                  <FileText className="h-5 w-5" />
-                </div>
-                <h2 className="font-semibold">Mening arizalarim</h2>
-              </div>
-
-              {(applications ?? []).length === 0 ? (
-                <div className="flex flex-col gap-3">
-                  <p className="text-sm text-muted-foreground">
-                    Hozircha ariza yuborilmagan.
+    <Page title={`Salom, ${profile?.full_name || user.email}`}>
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Panel title="Mening xonam">
+          {residency ? (
+            <div className="flex flex-col gap-3 p-5 text-sm">
+              <p className="text-lg font-semibold">{residency.dormitories.name}, {residency.rooms.room_number}-xona</p>
+              <p className="text-muted-foreground">{[residency.dormitories.address, `${formatUzDate(residency.start_date)} dan beri`].filter(Boolean).join(" · ")}</p>
+              <div className="flex items-center justify-between gap-3 rounded-lg bg-muted/50 p-4">
+                <div>
+                  <p className="font-medium">Bugungi davomat</p>
+                  <p className="text-muted-foreground">
+                    {today
+                      ? formatUzDateTime(today.checked_at)
+                      : `Android ilovada ${residency.dormitories.checkin_start.slice(0, 5)}-${residency.dormitories.checkin_end.slice(0, 5)} oralig'ida belgilang`}
                   </p>
-                  <Link
-                    href="/dormitories"
-                    className="block text-center rounded-md bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-                  >
-                    Yotoqxona tanlash
-                  </Link>
                 </div>
-              ) : (
-                <div className="flex flex-col gap-3">
-                  {(applications ?? []).map((app) => (
-                    <div
-                      key={app.id}
-                      className="rounded-lg border border-border p-4"
-                    >
-                      <div className="flex items-start justify-between gap-2 mb-2">
-                        <div className="text-sm font-medium">
-                          {app.dormitories?.name ?? "Yotoqxona"}
-                        </div>
-                        <StatusBadge status={app.status} />
-                      </div>
-                      {app.rooms?.room_number && (
-                        <div className="text-xs text-muted-foreground">
-                          Xona #{app.rooms.room_number}
-                        </div>
-                      )}
-                      <div className="text-xs text-muted-foreground mt-1">
-                        {formatUzDate(app.created_at)}
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                <StatusBadge status={today ? statusOf(today.is_inside) : "missing"} />
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-col items-start gap-4 p-5 text-sm text-muted-foreground">
+              Siz hali yotoqxonaga joylashmagansiz.
+              {!applications.some((a) => a.status === "pending") && (
+                <Link href="/dormitories" className="rounded-md bg-primary px-4 py-2 font-medium text-primary-foreground">Yotoqxona tanlash</Link>
               )}
             </div>
+          )}
+        </Panel>
 
-            {latest && (
-              <div className="rounded-xl border border-border bg-muted/40 p-5 text-sm">
-                <div className="font-medium mb-1">So&apos;nggi tekshiruv</div>
-                <div className="text-muted-foreground leading-relaxed">
-                  {formatUzDateTime(latest.checked_at)} &middot;{" "}
-                  {latest.is_inside ? "hududda" : "hudud tashqarisida"}
-                </div>
-              </div>
+        <Panel title="Arizalarim">
+          {applications.length === 0 ? <Empty>Ariza yuborilmagan.</Empty> : (
+            <ul className="divide-y divide-border">
+              {applications.map((a) => (
+                <li key={a.id} className="flex flex-col gap-2 p-5 text-sm">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="font-medium">{a.dormitories.name}{a.rooms ? `, ${a.rooms.room_number}-xona` : ""}</p>
+                      <p className="text-muted-foreground">{formatUzDate(a.created_at)}</p>
+                    </div>
+                    <StatusBadge status={a.status} />
+                  </div>
+                  {a.admin_note && <p className="rounded bg-muted/50 px-3 py-2">Admin javobi: {a.admin_note}</p>}
+                  {a.status === "pending" && <CancelApplication id={a.id} />}
+                </li>
+              ))}
+            </ul>
+          )}
+        </Panel>
+
+        <div className="lg:col-span-2">
+          <Panel title="Davomat tarixi" aside={attendance.length > 0 && `${attendance.filter((a) => a.is_inside).length}/${attendance.length} kun`}>
+            {attendance.length === 0 ? <Empty>Davomat yozuvlari yo&apos;q.</Empty> : (
+              <ul className="divide-y divide-border">
+                {attendance.map((a) => (
+                  <li key={a.id} className="flex items-center justify-between gap-3 px-5 py-3 text-sm">
+                    <span>{formatUzDate(a.date)}</span>
+                    <span className="flex items-center gap-3 text-muted-foreground">
+                      {a.distance_m != null && `${a.distance_m} m`}
+                      <StatusBadge status={statusOf(a.is_inside)} />
+                    </span>
+                  </li>
+                ))}
+              </ul>
             )}
-          </aside>
+          </Panel>
         </div>
-      </main>
-    </div>
+      </div>
+    </Page>
   )
-}
-
-function StatusBadge({ status }: { status: string }) {
-  const map: Record<string, { label: string; variant: "success" | "destructive" | "secondary" | "default" }> = {
-    pending: { label: "Ko'rib chiqilmoqda", variant: "secondary" },
-    approved: { label: "Tasdiqlangan", variant: "success" },
-    rejected: { label: "Rad etilgan", variant: "destructive" },
-    cancelled: { label: "Bekor qilingan", variant: "secondary" },
-  }
-  const s = map[status] ?? { label: status, variant: "secondary" as const }
-  return <Badge variant={s.variant}>{s.label}</Badge>
 }
