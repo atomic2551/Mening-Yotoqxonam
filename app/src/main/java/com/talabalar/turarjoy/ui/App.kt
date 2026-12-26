@@ -1,190 +1,133 @@
 package com.talabalar.turarjoy.ui
 
-import android.Manifest
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.Email
-import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.filled.CreditCard
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.viewmodel.compose.viewModel
-import com.talabalar.turarjoy.data.Attendance
-import com.talabalar.turarjoy.ui.theme.BrandGradient
-import com.talabalar.turarjoy.ui.theme.successColor
+import com.talabalar.turarjoy.data.decodePhoto
+
+private val TABS = listOf(
+    Triple(Screen.Home, "Bosh", Icons.Filled.Home), Triple(Screen.Payments, "To'lov", Icons.Filled.CreditCard),
+    Triple(Screen.Notices, "Xabar", Icons.Filled.Notifications), Triple(Screen.Profile, "Profil", Icons.Filled.Person),
+)
 
 @Composable
-fun App(viewModel: AppViewModel = viewModel()) {
-    val state by viewModel.state.collectAsState()
+fun App(state: UiState, viewModel: AppViewModel) {
     if (!state.loggedIn) return LoginScreen(state, viewModel::login)
 
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    // Oxirgi element ochiq ekran; "Bosh" har doim birinchi.
+    var stack by rememberSaveable { mutableStateOf(arrayListOf(Screen.Home.name)) }
+    val screen = Screen.valueOf(stack.last())
+    val go = { target: Screen -> stack = if (target == Screen.Home) arrayListOf(target.name) else ArrayList(stack - target.name + target.name) }
+    val back = { stack = ArrayList(stack.dropLast(1)) }
+    BackHandler(stack.size > 1) { back() }
+    LaunchedEffect(screen) { viewModel.open(screen) }
+
+    val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(state.message) {
+        state.message?.let {
+            snackbar.showSnackbar(it)
+            viewModel.messageShown()
+        }
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        topBar = { Header(state, viewModel::logout) },
+        snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                listOf("Davomat" to Icons.Filled.LocationOn, "So'rovlar" to Icons.Filled.Build).forEachIndexed { index, (label, icon) ->
-                    NavigationBarItem(tab == index, { tab = index }, { Icon(icon, contentDescription = null) }, label = { Text(label) })
+            val unread = state.notices.orEmpty().count { !it.read }
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                TABS.forEach { (target, label, icon) ->
+                    NavigationBarItem(
+                        screen == target, { go(target) }, label = { Text(label) },
+                        icon = {
+                            BadgedBox({ if (target == Screen.Notices && unread > 0) Badge { Text("$unread") } }) { Icon(icon, contentDescription = null) }
+                        },
+                    )
                 }
             }
         },
     ) { padding ->
-        Box(Modifier.padding(padding).imePadding()) {
-            if (tab == 0) AttendanceScreen(state, viewModel) else RequestsScreen(state, viewModel::submitRequest, viewModel::refresh)
-        }
-    }
-}
-
-@Composable
-private fun Header(state: UiState, onLogout: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().background(BrandGradient, RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
-            .statusBarsPadding().padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 20.dp),
-        Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
-    ) {
-        Logo(48.dp)
-        Column(Modifier.weight(1f)) {
-            Text(state.residence?.dormitory ?: "Mening Yotoqxonam", color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            state.residence?.let { Text("${it.room}-xona", color = Color.White.copy(alpha = 0.85f)) }
-        }
-        TextButton(onLogout) { Text("Chiqish", color = Color.White) }
-    }
-}
-
-@Composable
-private fun LoginScreen(state: UiState, onLogin: (String, String) -> Unit) {
-    var email by rememberSaveable { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    Column(
-        Modifier.fillMaxSize().background(BrandGradient).systemBarsPadding().imePadding()
-            .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 40.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Logo(96.dp)
-        Spacer(Modifier.height(20.dp))
-        Text("Mening Yotoqxonam", color = Color.White, style = MaterialTheme.typography.headlineMedium)
-        Text("Davomat va so'rovlar", color = Color.White.copy(alpha = 0.85f))
-        Spacer(Modifier.height(32.dp))
-        Panel {
-            Text("Tizimga kirish", style = MaterialTheme.typography.titleLarge)
-            Text("Saytda ochgan hisobingiz bilan kiring.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            OutlinedTextField(
-                email, { email = it }, Modifier.fillMaxWidth(), label = { Text("Email") }, singleLine = true, shape = RoundedCornerShape(14.dp),
-                leadingIcon = { Icon(Icons.Filled.Email, contentDescription = null) },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-            )
-            OutlinedTextField(
-                password, { password = it }, Modifier.fillMaxWidth(), label = { Text("Parol") }, singleLine = true, shape = RoundedCornerShape(14.dp),
-                leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null) },
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            )
-            ErrorText(state.error)
-            BusyButton("Kirish", state.busy, enabled = email.isNotBlank() && password.isNotEmpty()) { onLogin(email, password) }
-        }
-    }
-}
-
-@Composable
-private fun AttendanceScreen(state: UiState, viewModel: AppViewModel) {
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        viewModel.onPermissionResult()
-    }
-    val today = state.history.firstOrNull { it.date == today() }
-
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item {
-            Panel {
-                val residence = state.residence
-                when {
-                    residence != null -> {
-                        Text("Bugungi davomat", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(
-                            when {
-                                today == null -> "Bugun belgilanmagan"
-                                today.isInside -> "Bugun belgilandi, ${formatTime(today.checkedAt)}"
-                                else -> "Hududdan tashqaridasiz: ${today.distanceMeters} m"
-                            },
-                            style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            "Davomat vaqti: ${residence.checkInStart}-${residence.checkInEnd}. Koordinatangiz bazada saqlanmaydi.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    state.loaded -> Text("Siz hali yotoqxonaga joylashtirilmagansiz. Arizani saytda yuboring.")
-                    state.busy -> CircularProgressIndicator()
-                    else -> Text("Ma'lumot yuklanmadi.")
-                }
-                ErrorText(state.error)
-                if (residence != null && today?.isInside != true) {
-                    BusyButton("Davomatni belgilash", state.busy) {
-                        permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-                    }
-                } else {
-                    BusyButton("Yangilash", state.busy, onClick = viewModel::refresh)
+        Column(Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize()) {
+            if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (state.error != null) ErrorBanner(state.error, viewModel::refresh)
+            Box(Modifier.weight(1f)) {
+                val home = state.home
+                if (home == null) {
+                    EmptyState(loaded = false, state.loading, Icons.Filled.Home, "")
+                } else when (screen) {
+                    Screen.Home -> HomeScreen(state, home, viewModel, go)
+                    Screen.Payments -> PaymentsScreen(state, home, viewModel::setPayment)
+                    Screen.Notices -> NoticesScreen(state, home, viewModel)
+                    Screen.Profile -> ProfileScreen(state, home, viewModel)
+                    Screen.Floors -> FloorsScreen(state, viewModel, back)
+                    Screen.Residents -> ResidentsScreen(state, back)
+                    Screen.Attendance -> AttendanceScreen(state, home, viewModel, back)
+                    Screen.CheckIn -> CheckInScreen(state, home, viewModel, back)
+                    Screen.Duties -> DutiesScreen(state, viewModel, back)
+                    Screen.Cleanliness -> CleanlinessScreen(state, viewModel, back)
+                    Screen.Requests -> RequestsScreen(state, home, viewModel, back)
                 }
             }
         }
-        if (state.history.isNotEmpty()) {
-            item { Text("Oxirgi 30 yozuv", style = MaterialTheme.typography.titleMedium) }
-            items(state.history, key = { it.date }) { HistoryRow(it) }
+    }
+    state.photo?.let { PhotoDialog(it, viewModel::hidePhoto) }
+}
+
+@Composable
+private fun ErrorBanner(text: String, onRetry: () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.errorContainer) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(text, Modifier.weight(1f).padding(vertical = 10.dp), color = MaterialTheme.colorScheme.onErrorContainer)
+            TextButton(onRetry) { Text("Yangilash") }
         }
     }
 }
 
 @Composable
-private fun HistoryRow(item: Attendance) {
-    Row(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(14.dp)).padding(horizontal = 16.dp, vertical = 12.dp),
-        Arrangement.SpaceBetween, Alignment.CenterVertically,
-    ) {
-        Text(formatDate(item.date))
-        if (item.isInside) Pill("Bor", successColor()) else Pill("Hududda emas", MaterialTheme.colorScheme.error)
-    }
+private fun PhotoDialog(base64: String, onDismiss: () -> Unit) {
+    val bitmap = remember(base64) { decodePhoto(base64)?.asImageBitmap() }
+    AlertDialog(
+        onDismiss, confirmButton = { TextButton(onDismiss) { Text("Yopish") } },
+        text = { if (bitmap != null) Image(bitmap, contentDescription = "Hisobot rasmi", Modifier.fillMaxWidth()) else Text("Rasm ochilmadi.") },
+    )
 }
+
+/** Rasm hali yuborilmagan, faqat tanlangan. */
+internal fun photoLabel(uri: Uri?) = if (uri == null) "Rasm yuklash" else "Rasm biriktirildi"

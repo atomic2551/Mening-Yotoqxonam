@@ -5,11 +5,6 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
-data class Residence(val dormitory: String, val room: String, val checkInStart: String, val checkInEnd: String)
-data class Attendance(val date: String, val isInside: Boolean, val distanceMeters: Int?, val checkedAt: String)
-
-data class ServiceRequest(val id: String, val category: String, val body: String, val status: String, val adminNote: String?, val createdAt: String)
-
 /** [code] baza funksiyasi yoki Supabase Auth qaytargan barqaror xato kodi. */
 class BackendException(val code: String) : Exception(code)
 
@@ -38,55 +33,60 @@ class Backend(
         }
     }
 
-    fun residence(): Residence? {
-        val rows = JSONArray(
-            authorized("GET") { "/rest/v1/residencies?select=rooms(room_number),dormitories(name,checkin_start,checkin_end)&end_date=is.null&user_id=eq.${it.userId}" },
-        )
-        if (rows.length() == 0) return null
-        val row = rows.getJSONObject(0)
-        val dormitory = row.getJSONObject("dormitories")
-        return Residence(
-            dormitory = dormitory.getString("name"),
-            room = row.getJSONObject("rooms").getString("room_number"),
-            checkInStart = dormitory.getString("checkin_start").take(5),
-            checkInEnd = dormitory.getString("checkin_end").take(5),
-        )
-    }
+    /** Admin uchun tanlangan yotoqxona; boshqalarga server o'z yotoqxonasini beradi. */
+    @Volatile var dormitoryId: String? = null
 
-    fun history(): List<Attendance> {
-        val rows = JSONArray(
-            authorized("GET") { "/rest/v1/attendance?select=date,is_inside,distance_m,checked_at&order=date.desc&limit=30&user_id=eq.${it.userId}" },
-        )
-        return List(rows.length()) { parseAttendance(rows.getJSONObject(it)) }
-    }
+    fun home(): Home = parseHome(store.load()?.userId.orEmpty(), JSONObject(rpc("app_home")))
+    fun overview(): Overview = parseOverview(JSONObject(rpc("app_overview")))
+    fun residents(): List<Resident> = JSONArray(rpc("app_residents")).map(::parseResident)
+    fun charges(): Charges = parseCharges(JSONObject(rpc("app_charges")))
+    fun duties(): List<Duty> = JSONArray(rpc("app_duties")).map(::parseDuty)
+    fun cleanliness(): List<RoomScore> = JSONArray(rpc("app_cleanliness")).map(::parseRoomScore)
+    fun requests(): List<ServiceRequest> = JSONArray(rpc("app_requests")).map(::parseRequest)
+    fun notices(): List<Notice> = JSONArray(rpc("app_notifications")).map(::parseNotice)
 
-    fun checkIn(latitude: Double, longitude: Double, accuracyMeters: Float, isMock: Boolean): Attendance {
+    /** Rasm base64 JPEG ko'rinishida; javob JSON satri bo'lgani uchun massivga o'rab o'qiladi. */
+    fun photo(id: String): String = JSONArray("[" + rpc("app_photo", "p_id" to id) + "]").getString(0)
+
+    fun history(): List<Attendance> = JSONArray(
+        authorized("GET") { "/rest/v1/attendance?select=date,is_inside,excused,distance_m,checked_at&order=date.desc&limit=30&user_id=eq.${it.userId}" },
+    ).map(::parseAttendance)
+
+    fun checkIn(latitude: Double, longitude: Double, accuracyMeters: Float, isMock: Boolean): Attendance = parseAttendance(
+        JSONObject(
+            call("check_in", "p_latitude" to latitude, "p_longitude" to longitude, "p_accuracy_m" to accuracyMeters.toDouble(), "p_is_mock" to isMock),
+        ),
+    )
+
+    fun submitRequest(category: String, text: String) { call("submit_request", "p_category" to category, "p_body" to text) }
+    fun handleRequest(id: String, status: String, note: String) {
+        call("handle_request", "p_request_id" to id, "p_status" to status, "p_admin_note" to note)
+    }
+    fun setFloorLeader(floor: Int, userId: String) { rpc("set_floor_leader", "p_floor" to floor, "p_user_id" to userId) }
+    fun setPayment(userId: String, month: String, paid: Boolean) {
+        call("set_payment", "p_user_id" to userId, "p_month" to month, "p_paid" to paid)
+    }
+    fun submitDutyReport(dutyId: String, report: String, photo: String?) {
+        call("submit_duty_report", "p_duty_id" to dutyId, "p_report" to report, "p_photo" to photo)
+    }
+    fun saveCleanliness(items: List<ScoreInput>) {
+        val rows = items.map { JSONObject().put("room_id", it.roomId).put("score", it.score).put("comment", it.comment).put("photo", it.photo) }
+        rpc("save_cleanliness", "p_items" to JSONArray(rows))
+    }
+    fun markAttendance(statuses: Map<String, String>) {
+        rpc("mark_attendance", "p_items" to JSONArray(statuses.map { (user, status) -> JSONObject().put("user_id", user).put("status", status) }))
+    }
+    fun sendNotice(audience: String, floor: Int?, type: String, title: String, message: String) {
+        rpc("send_notification", "p_audience" to audience, "p_floor" to floor, "p_type" to type, "p_title" to title, "p_message" to message)
+    }
+    fun markNoticesRead() { rpc("read_notifications") }
+
+    private fun rpc(name: String, vararg params: Pair<String, Any?>) = call(name, *params, "p_dormitory_id" to dormitoryId)
+
+    private fun call(name: String, vararg params: Pair<String, Any?>): String {
         val body = JSONObject()
-            .put("p_latitude", latitude).put("p_longitude", longitude)
-            .put("p_accuracy_m", accuracyMeters.toDouble()).put("p_is_mock", isMock)
-        return parseAttendance(JSONObject(authorized("POST", body.toString()) { "/rest/v1/rpc/check_in" }))
-    }
-
-    fun requests(): List<ServiceRequest> {
-        val rows = JSONArray(
-            authorized("GET") { "/rest/v1/requests?select=id,category,body,status,admin_note,created_at&order=created_at.desc&limit=30&user_id=eq.${it.userId}" },
-        )
-        return List(rows.length()) {
-            val row = rows.getJSONObject(it)
-            ServiceRequest(
-                id = row.getString("id"),
-                category = row.getString("category"),
-                body = row.getString("body"),
-                status = row.getString("status"),
-                adminNote = if (row.isNull("admin_note")) null else row.getString("admin_note"),
-                createdAt = row.getString("created_at"),
-            )
-        }
-    }
-
-    fun submitRequest(category: String, text: String) {
-        val body = JSONObject().put("p_category", category).put("p_body", text)
-        authorized("POST", body.toString()) { "/rest/v1/rpc/submit_request" }
+        params.forEach { (key, value) -> body.put(key, value ?: JSONObject.NULL) }
+        return authorized("POST", body.toString()) { "/rest/v1/rpc/$name" }
     }
 
     private fun authorized(method: String, body: String? = null, path: (Session) -> String): String {
@@ -150,13 +150,6 @@ class Backend(
         )
     }
 
-    private fun parseAttendance(json: JSONObject) = Attendance(
-        date = json.getString("date"),
-        isInside = json.getBoolean("is_inside"),
-        distanceMeters = if (json.isNull("distance_m")) null else json.getInt("distance_m"),
-        checkedAt = json.getString("checked_at"),
-    )
-
     companion object {
         const val SESSION_EXPIRED = "SESSION_EXPIRED"
         const val SERVER_ERROR = "SERVER_ERROR"
@@ -176,9 +169,19 @@ fun errorText(error: Throwable): String = when (error) {
         "INVALID_LOCATION" -> "Joylashuv noto'g'ri aniqlandi. Qayta urining."
         "BODY_REQUIRED" -> "Muammoni yozing."
         "BODY_TOO_LONG" -> "Matn 1000 belgidan oshmasin."
-        "TOO_MANY_REQUESTS" -> "Sizda 5 ta ochiq so'rov bor. Avval ularning javobini kuting."
+        "TOO_MANY_REQUESTS" -> "Sizda 5 ta ochiq murojaat bor. Avval ularning javobini kuting."
+        "NOT_ALLOWED", "NOT_ADMIN" -> "Bu amalga huquqingiz yo'q."
+        "NOT_ON_FLOOR" -> "Bu talaba shu qavatda yashamaydi."
+        "CANNOT_CHANGE_SELF" -> "O'z davomatingizni o'zingiz qo'lda belgilay olmaysiz."
+        "REASON_REQUIRED" -> "Rad etish sababini yozing."
+        "REQUEST_CLOSED" -> "Bu murojaat allaqachon yopilgan."
+        "PAYMENT_NOT_FOUND" -> "Bu to'lov allaqachon o'zgartirilgan. Ro'yxatni yangilang."
+        "DUTY_CLOSED" -> "Hisobotni faqat navbatchi xona, o'z kunida bir marta topshiradi."
+        "NO_LOCATION" -> "Joylashuv aniqlanmadi. GPS yoqilganini tekshirib, ochiqroq joyda qayta urining."
+        "INVALID_PHOTO" -> "Rasm yaroqsiz yoki juda katta."
+        "PHOTO_NOT_FOUND" -> "Rasm topilmadi."
         else -> "Serverda xatolik. Birozdan keyin qayta urining."
     }
-    is IOException -> "Internet yo'q. Ulanishni tekshirib, qayta urining."
+    is IOException -> "Serverga ulanib bo'lmadi. Internetni tekshirib, qayta urining."
     else -> "Kutilmagan xatolik. Qayta urining."
 }

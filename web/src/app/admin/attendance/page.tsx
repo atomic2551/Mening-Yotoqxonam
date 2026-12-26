@@ -9,7 +9,7 @@ import { isDate } from "@/lib/validate"
 import { requireAdmin } from "../guard"
 import { ExportCsv } from "./export-csv"
 
-const LABEL: Record<string, string> = { present: "Bor", absent: "Hududda emas", missing: "Belgilanmagan" }
+const LABEL: Record<string, string> = { present: "Bor", absent: "Hududda emas", excused: "Sababli", missing: "Belgilanmagan" }
 
 export default async function AttendancePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { supabase } = await requireAdmin()
@@ -24,7 +24,7 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
   const count = (s: string) => rows.filter((r) => r.status === s).length
 
   return (
-    <Panel title="Davomat" aside={`${formatUzDate(date)}: ${count("present")} bor, ${count("absent")} hududda emas, ${count("missing")} belgilanmagan`}>
+    <Panel title="Davomat" aside={`${formatUzDate(date)}: ${count("present")} bor, ${count("absent")} hududda emas, ${count("excused")} sababli, ${count("missing")} belgilanmagan`}>
       <form className="flex flex-col gap-2 border-b border-border p-4 sm:flex-row">
         <Select name="dormitory" aria-label="Yotoqxona" defaultValue={dorm?.id} className="sm:w-64">
           {dorms.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
@@ -33,8 +33,8 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
         <Button type="submit" variant="outline">Ko&apos;rsatish</Button>
         {rows.length > 0 && (
           <ExportCsv fileName={`davomat-${date}.csv`} rows={[
-            ["Xona", "Ism", "Telefon", "Holat", "Masofa (m)", "Vaqt"],
-            ...rows.map((r) => [r.room_number, r.full_name, r.phone?.replace("+", "") ?? null, LABEL[r.status], r.distance_m, r.checked_at ? formatUzDateTime(r.checked_at) : null]),
+            ["Xona", "Ism", "Telefon", "Holat", "Masofa (m)", "Qo'lda", "Vaqt"],
+            ...rows.map((r) => [r.room_number, r.full_name, r.phone?.replace("+", "") ?? null, LABEL[r.status], r.distance_m, r.is_manual ? "ha" : null, r.checked_at ? formatUzDateTime(r.checked_at) : null]),
           ]} />
         )}
       </form>
@@ -51,7 +51,7 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
                   <td className="px-5 py-3 font-medium">{r.full_name}</td>
                   <td className="whitespace-nowrap px-5 py-3">{r.phone}</td>
                   <td className="px-5 py-3"><StatusBadge status={r.status} /></td>
-                  <td className="whitespace-nowrap px-5 py-3">{r.distance_m != null ? `${r.distance_m} m` : ""}</td>
+                  <td className="whitespace-nowrap px-5 py-3">{r.is_manual ? "Qo'lda" : r.distance_m != null ? `${r.distance_m} m` : ""}</td>
                   <td className="whitespace-nowrap px-5 py-3">{r.checked_at ? formatUzDateTime(r.checked_at) : ""}</td>
                 </tr>
               ))}

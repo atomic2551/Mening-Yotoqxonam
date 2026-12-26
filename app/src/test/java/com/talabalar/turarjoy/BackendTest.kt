@@ -4,11 +4,16 @@ import com.talabalar.turarjoy.data.Backend
 import com.talabalar.turarjoy.data.BackendException
 import com.talabalar.turarjoy.data.Http
 import com.talabalar.turarjoy.data.HttpResponse
+import com.talabalar.turarjoy.data.ScoreInput
 import com.talabalar.turarjoy.data.Session
 import com.talabalar.turarjoy.data.SessionStore
 import com.talabalar.turarjoy.data.errorText
 import com.talabalar.turarjoy.ui.formatDate
+import com.talabalar.turarjoy.ui.formatDateLong
+import com.talabalar.turarjoy.ui.formatMonth
+import com.talabalar.turarjoy.ui.formatSum
 import com.talabalar.turarjoy.ui.formatTime
+import com.talabalar.turarjoy.ui.matches
 import com.talabalar.turarjoy.ui.today
 import com.talabalar.turarjoy.ui.utcDate
 import java.io.IOException
@@ -62,7 +67,7 @@ class BackendTest {
     }
 
     @Test fun requestIsSentAndListed() {
-        val row = """{"id":"r1","category":"repair","body":"Jo'mrak","status":"done","admin_note":null,"created_at":"2026-12-26T10:00:00+00:00"}"""
+        val row = """{"id":"r1","category":"repair","body":"Jo'mrak","status":"done","admin_note":null,"created_at":"2026-12-26T10:00:00+00:00","name":"Ali","floor":null,"room":null,"can_handle":false}"""
         val http = FakeHttp(HttpResponse(200, "\"r1\""), HttpResponse(200, "[$row]"))
         val backend = backend(MemoryStore(valid), http)
         backend.submitRequest("repair", "Jo'mrak")
@@ -70,7 +75,47 @@ class BackendTest {
         val request = backend.requests().single()
         assertEquals("done", request.status)
         assertNull(request.adminNote)
-        assertTrue("user_id=eq.u1" in http.calls[1].first)
+        assertFalse(request.isOpen)
+        assertTrue(http.calls[1].first.endsWith("/rest/v1/rpc/app_requests"))
+    }
+
+    @Test fun homeKeepsRoleAndMissingResidence() {
+        val admin = """{"name":"Admin","role":"admin","dormitories":[{"id":"d1","name":"A"}],"dormitory_id":"d1","residence":null,"lead_floor":null}"""
+        val leader = """{"name":"Ali","role":"leader","dormitories":[],"dormitory_id":"d1","lead_floor":1,
+            "residence":{"dormitory":"A","room":"101","floor":1,"bed":2,"checkin_start":"20:00","checkin_end":"23:59"}}"""
+        val backend = backend(MemoryStore(valid), FakeHttp(HttpResponse(200, admin), HttpResponse(200, leader)))
+        backend.home().let {
+            assertTrue(it.isAdmin)
+            assertNull(it.residence)
+            assertEquals("A", it.dormitories.single().name)
+        }
+        backend.home().let {
+            assertTrue(it.isManager && !it.isAdmin)
+            assertEquals(1, it.leadFloor)
+            assertEquals(2, it.residence?.bed)
+            assertEquals("u1", it.userId)
+        }
+    }
+
+    @Test fun selectedDormitoryIsSentAndMarksAreListed() {
+        val http = FakeHttp(HttpResponse(204, ""), HttpResponse(204, ""))
+        val backend = backend(MemoryStore(valid), http)
+        backend.markAttendance(mapOf("u2" to "excused"))
+        assertTrue(JSONObject(http.calls[0].third!!).isNull("p_dormitory_id"))
+        backend.dormitoryId = "d1"
+        backend.saveCleanliness(listOf(ScoreInput("r1", 4, "", null)))
+        assertEquals("excused", JSONObject(http.calls[0].third!!).getJSONArray("p_items").getJSONObject(0).getString("status"))
+        assertEquals("d1", JSONObject(http.calls[1].third!!).getString("p_dormitory_id"))
+    }
+
+    @Test fun photoIsReadFromJsonString() {
+        assertEquals("/9j/AA==", backend(MemoryStore(valid), FakeHttp(HttpResponse(200, "\"\\/9j\\/AA==\""))).photo("x"))
+    }
+
+    @Test fun searchIgnoresApostropheAndCase() {
+        assertTrue(matches("yoʻldosh", "Aliyev Yo'ldosh"))
+        assertTrue(matches("", null))
+        assertFalse(matches("vali", "Ali", null))
     }
 
     @Test fun databaseErrorCodeIsKept() {
@@ -81,7 +126,7 @@ class BackendTest {
 
     @Test fun expiredTokenIsRefreshedBeforeRequest() {
         val http = FakeHttp(HttpResponse(200, token), HttpResponse(200, "[]"))
-        assertNull(backend(MemoryStore(valid), http, now = 9_950).residence())
+        assertTrue(backend(MemoryStore(valid), http, now = 9_950).duties().isEmpty())
         assertEquals("Bearer new", http.calls[1].second["Authorization"])
     }
 
@@ -127,6 +172,10 @@ class BackendTest {
         assertEquals("2026-12-25", today(Date(1_798_140_600_000))) // 2026-12-24T19:30:00Z
         assertEquals("00:30", formatTime("2026-12-24T19:30:00.123+00:00"))
         assertEquals("2026-12-25", utcDate("2026-12-24T19:30:00.123+00:00"))
-        assertEquals("5 yan 2026", formatDate("2026-01-05"))
+        assertEquals("5 Yanvar 2026", formatDate("2026-01-05"))
+        assertEquals("26 Dekabr 2026, Shanba", formatDateLong("2026-12-26"))
+        assertEquals("1 Yanvar 1970, Payshanba", formatDateLong("1970-01-01"))
+        assertEquals("Avgust 2026", formatMonth("2026-08-01"))
+        assertEquals("1 250 000 so'm", formatSum(1_250_000))
     }
 }

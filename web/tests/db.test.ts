@@ -251,13 +251,147 @@ describe.each([["ochiq", true], ["yopiq", false]])("standart ruxsatlar %s", (_, 
     it("admin holatini o'zgartiradi, yopilgani qayta ochilmaydi", async () => {
       await approve(await apply(ALI))
       const id = await send(ALI)
-      await expect(handle(ALI, id, "done")).rejects.toThrow("NOT_ADMIN")
+      await expect(handle(ALI, id, "done")).rejects.toThrow("NOT_ALLOWED")
       await expect(handle(ADMIN, id, "rejected")).rejects.toThrow("REASON_REQUIRED")
       await expect(handle(ADMIN, id, "new")).rejects.toThrow("INVALID_STATUS")
       await handle(ADMIN, id, "in_progress", "Ertaga usta keladi")
       await handle(ADMIN, id, "done")
       expect(await as(ALI, "select status, admin_note from requests")).toEqual([{ status: "done", admin_note: "Ertaga usta keladi" }])
       await expect(handle(ADMIN, id, "rejected", "kech")).rejects.toThrow("REQUEST_CLOSED")
+    })
+  })
+
+  describe("mobil ilova bo'limlari", () => {
+    const rpc = async <T,>(uid: string, call: string, params: unknown[] = []) =>
+      (await as<{ r: T }>(uid, `select ${call} as r`, params))[0].r
+    const lead = (user: string, floor = 1) => as(ADMIN, "select set_floor_leader($1,$2,$3)", [MIXED, floor, user])
+    type Duty = { id: string; room: string; done: boolean; mine: boolean; today: boolean }
+    type Charges = { paid_sum: number; debt_sum: number; debt_count: number; items: { user_id: string; month: string; amount: number; paid: boolean }[] }
+    // Ali 101-xonada (1-qavat), Vali 201-xonada (2-qavat)
+    const SECOND = id(24)
+    beforeEach(async () => {
+      await db.exec(`insert into rooms(id, dormitory_id, room_number, capacity, price) values ('${SECOND}','${MIXED}','201',2,300000);
+        update rooms set price = 200000 where id = '${ROOM}'`)
+      await approve(await apply(ALI))
+      await approve(await apply(VALI), SECOND)
+    })
+
+    it("qavat xona raqamidan olinadi, joy bo'sh o'rindan beriladi", async () => {
+      const floors = await db.query("select room_number, floor from rooms order by room_number")
+      expect(floors.rows).toEqual([{ room_number: "101", floor: 1 }, { room_number: "102", floor: 1 }, { room_number: "201", floor: 2 }, { room_number: "A1", floor: 1 }])
+      expect(await one("select floor from rooms where false union all select greatest(coalesce(substring('1204' from '^(\\d{1,2})\\d{2}(?:\\D|$)')::int, 1), 1)")).toEqual({ floor: 12 })
+      expect(await rpc(ALI, "app_home()")).toMatchObject({ role: "student", residence: { room: "101", floor: 1, bed: 1 } })
+    })
+    it("yangi jadvallar to'g'ridan-to'g'ri yopiq, ichki funksiyalar ham", async () => {
+      for (const t of ["floor_leaders", "payments", "duties", "cleanliness", "notifications", "notification_reads"]) {
+        await expect(as(ALI, `select * from ${t}`)).rejects.toThrow(/permission denied/)
+      }
+      await expect(as(ALI, "select * from charge_rows(null, null)")).rejects.toThrow(/permission denied/)
+      await expect(as(null, "select app_home()")).rejects.toThrow(/permission denied/)
+    })
+    it("oddiy talaba boshqaruv bo'limlarini ocholmaydi", async () => {
+      for (const f of ["app_overview()", "app_residents()", "app_cleanliness()", "mark_attendance('[]')", "save_cleanliness('[]')",
+        "send_notification('all',null,'system','a','b')"]) await expect(rpc(ALI, f)).rejects.toThrow("NOT_ALLOWED")
+      await expect(rpc(ALI, "set_payment($1, current_date, true)", [ALI])).rejects.toThrow("NOT_ADMIN")
+      await expect(rpc(ALI, "set_floor_leader($1,1,$2)", [MIXED, ALI])).rejects.toThrow("NOT_ADMIN")
+      await expect(rpc(LOLA, "app_duties()")).rejects.toThrow("NOT_RESIDENT")
+    })
+    it("sardor faqat o'z qavatini ko'radi va ko'chsa huquqi tugaydi", async () => {
+      await expect(lead(VALI)).rejects.toThrow("NOT_ON_FLOOR")
+      await lead(ALI)
+      expect(await rpc(ALI, "app_home()")).toMatchObject({ role: "leader", lead_floor: 1 })
+      expect((await rpc<{ user_id: string }[]>(ALI, "app_residents($1)", [FEMALE])).map((r) => r.user_id)).toEqual([ALI])
+      expect((await rpc<{ floors: object[] }>(ALI, "app_overview()")).floors).toMatchObject([{ floor: 1, residents: 1, rooms: 2, debt: 200000, leader: "Ali", duty_room: "101" }])
+      expect((await rpc<Charges>(ALI, "app_charges()")).items.map((c) => c.user_id)).toEqual([ALI])
+      await expect(rpc(ALI, "mark_attendance($1)", [JSON.stringify([{ user_id: VALI, status: "present" }])])).rejects.toThrow("NOT_ALLOWED")
+      await expect(rpc(ALI, "save_cleanliness($1)", [JSON.stringify([{ room_id: SECOND, score: 5 }])])).rejects.toThrow("NOT_ALLOWED")
+      await expect(rpc(ALI, "send_notification('all',null,'system','a','b')")).rejects.toThrow("NOT_ALLOWED")
+      await expect(rpc(ALI, "send_notification('floor',2,'system','a','b')")).rejects.toThrow("NOT_ALLOWED")
+      const home = await one<{ id: string }>(`select id from residencies where user_id='${ALI}'`)
+      await as(ADMIN, "select transfer_resident($1,$2)", [home.id, SECOND])
+      await expect(rpc(ALI, "app_residents()")).rejects.toThrow("NOT_ALLOWED")
+    })
+    it("oylik qarz hisoblanadi, to'lov bir marta yoziladi va bekor qilinsa tarix qoladi", async () => {
+      await db.exec(`update dormitories set payments_from = local_now()::date - interval '2 years';
+        update residencies set start_date = (date_trunc('month', local_now()) - interval '2 months')::date where user_id = '${ALI}'`)
+      const mine = await rpc<Charges>(ALI, "app_charges()")
+      expect([mine.debt_count, mine.debt_sum, mine.paid_sum]).toEqual([3, 600000, 0])
+      const month = mine.items[2].month
+      const pay = (paid: boolean) => rpc(ADMIN, "set_payment($1,$2,$3)", [ALI, month, paid])
+      await pay(true)
+      await expect(pay(true)).rejects.toThrow("PAYMENT_NOT_FOUND")
+      await db.exec(`update rooms set price = 250000 where id = '${ROOM}'`)
+      expect(await rpc(ALI, "app_charges()")).toMatchObject({ debt_sum: 500000, paid_sum: 200000 })
+      await pay(false)
+      await expect(pay(false)).rejects.toThrow("PAYMENT_NOT_FOUND")
+      await expect(rpc(ADMIN, "set_payment($1,'2000-01-01',true)", [ALI])).rejects.toThrow("PAYMENT_NOT_FOUND")
+      expect(await one("select count(*)::int n, count(voided_by)::int v from payments")).toEqual({ n: 1, v: 1 })
+      expect((await rpc<Charges>(ADMIN, "app_charges($1)", [MIXED])).debt_count).toBe(4)
+    })
+    it("oy ichida ko'chgan talabadan bir oy uchun bir marta olinadi", async () => {
+      const home = await one<{ id: string }>(`select id from residencies where user_id='${ALI}'`)
+      await as(ADMIN, "select transfer_resident($1,$2)", [home.id, SECOND])
+      expect(await rpc(ALI, "app_charges()")).toMatchObject({ debt_count: 1, debt_sum: 300000 })
+    })
+    it("navbat xonama-xona aylanadi, hisobotni faqat navbatchi xona bir marta topshiradi", async () => {
+      await approve(await apply(LOLA), ROOM2)
+      const today = async (uid: string) => (await rpc<Duty[]>(uid, "app_duties()")).find((d) => d.today)!
+      const first = await today(ALI)
+      expect(first).toMatchObject({ room: "101", mine: true, done: false })
+      await expect(rpc(LOLA, "submit_duty_report($1,'x')", [first.id])).rejects.toThrow("DUTY_CLOSED")
+      await expect(rpc(ALI, "submit_duty_report($1,' ')", [first.id])).rejects.toThrow("BODY_REQUIRED")
+      await expect(rpc(ALI, "submit_duty_report($1,'x','<svg>')", [first.id])).rejects.toThrow("INVALID_PHOTO")
+      await rpc(ALI, "submit_duty_report($1,'Tozalandi','/9j/AAAA')", [first.id])
+      await expect(rpc(ALI, "submit_duty_report($1,'yana')", [first.id])).rejects.toThrow("DUTY_CLOSED")
+      expect(await rpc(ALI, "app_photo($1)", [first.id])).toBe("/9j/AAAA")
+      await expect(rpc(VALI, "app_photo($1)", [first.id])).rejects.toThrow("PHOTO_NOT_FOUND")
+      await db.exec("update duties set date = date - 1")
+      expect(await today(ALI)).toMatchObject({ room: "102", mine: false })
+      await db.exec("update duties set date = date - 1")
+      expect(await today(ALI)).toMatchObject({ room: "101" })
+    })
+    it("tozalik bahosi kuniga bitta, qayta saqlansa yangilanadi", async () => {
+      const save = (score: number) => rpc(ADMIN, "save_cleanliness($1,$2)", [JSON.stringify([{ room_id: ROOM, score, comment: " toza " }]), MIXED])
+      await expect(save(6)).rejects.toThrow("INVALID_SCORE")
+      await save(3)
+      await save(5)
+      expect(await rpc(ADMIN, "app_cleanliness($1)", [MIXED])).toMatchObject([{ room: "101", score: 5, comment: "toza" }, { room: "102", score: null }, { room: "201" }])
+      expect(await rpc(ADMIN, "app_overview($1)", [MIXED])).toMatchObject({ clean_score: 5 })
+    })
+    it("qo'lda belgilangan davomat ajralib turadi, GPS tasdig'i ustun", async () => {
+      await lead(ALI)
+      const mark = (uid: string, user: string, status: string) => rpc(uid, "mark_attendance($1,$2)", [JSON.stringify([{ user_id: user, status }]), MIXED])
+      await expect(mark(ALI, ALI, "present")).rejects.toThrow("CANNOT_CHANGE_SELF")
+      await expect(mark(ADMIN, ALI, "late")).rejects.toThrow("INVALID_STATUS")
+      await mark(ADMIN, ALI, "excused")
+      expect(await rpc(ADMIN, "app_residents($1)", [MIXED])).toMatchObject([{ status: "excused", manual: true }, { status: "missing", manual: false }])
+      await checkIn(ALI, 38.87)
+      expect(await one("select excused, is_inside, marked_by from attendance")).toEqual({ excused: true, is_inside: false, marked_by: null })
+      await checkIn(ALI)
+      expect(await one("select excused, is_inside, marked_by, distance_m from attendance")).toEqual({ excused: false, is_inside: true, marked_by: null, distance_m: 0 })
+    })
+    it("xabarnoma faqat tegishli odamlarga boradi va o'qilgan bo'ladi", async () => {
+      await lead(ALI)
+      const send = (audience: string, floor: number | null, title: string) =>
+        rpc(ADMIN, "send_notification($1,$2,'system',$3,'matn',$4)", [audience, floor, title, MIXED])
+      await send("all", null, "hamma")
+      await send("leaders", null, "sardor")
+      await send("floor", 2, "ikki")
+      await expect(send("floor", null, "x")).rejects.toThrow("INVALID_AUDIENCE")
+      const titles = async (uid: string) => (await rpc<{ title: string }[]>(uid, "app_notifications()")).map((n) => n.title).sort()
+      expect([await titles(ALI), await titles(VALI)]).toEqual([["hamma", "sardor"], ["hamma", "ikki"]])
+      await rpc(ALI, "read_notifications()")
+      const read = async (uid: string) => (await rpc<{ read: boolean }[]>(uid, "app_notifications()")).every((n) => n.read)
+      expect([await read(ALI), await read(VALI)]).toEqual([true, false])
+    })
+    it("sardor o'z qavati murojaatiga javob beradi, boshqasiga yo'q", async () => {
+      await lead(ALI)
+      const other = (await as<{ id: string }>(VALI, "select submit_request('repair','Eshik') as id"))[0].id
+      const own = (await as<{ id: string }>(ALI, "select submit_request('repair','Deraza') as id"))[0].id
+      await expect(rpc(ALI, "handle_request($1,'done')", [other])).rejects.toThrow("NOT_ALLOWED")
+      await rpc(ALI, "handle_request($1,'done')", [own])
+      expect(await rpc(ALI, "app_requests()")).toMatchObject([{ id: own, status: "done", can_handle: true }])
+      expect(await rpc(ADMIN, "app_requests($1)", [MIXED])).toHaveLength(2)
     })
   })
 

@@ -51,7 +51,8 @@ it("bazadagi har bir xato kodi tarjima qilingan", () => {
   const sql = readdirSync(dir).map((f) => readFileSync(join(dir, f), "utf8")).join("\n")
   // Bular faqat Android ilovada yoki ichki tekshiruvda uchraydi.
   const androidOnly = ["NOT_RESIDENT", "OUTSIDE_WINDOW", "MOCK_LOCATION", "INVALID_LOCATION", "LOW_ACCURACY", "INVALID_ROLE",
-    "INVALID_CATEGORY", "BODY_REQUIRED", "BODY_TOO_LONG", "TOO_MANY_REQUESTS", "INVALID_STATUS"]
+    "INVALID_CATEGORY", "BODY_REQUIRED", "BODY_TOO_LONG", "TOO_MANY_REQUESTS", "INVALID_STATUS",
+    "NOT_ALLOWED", "NOT_ON_FLOOR", "PAYMENT_NOT_FOUND", "DUTY_CLOSED", "INVALID_PHOTO", "PHOTO_NOT_FOUND", "INVALID_SCORE", "INVALID_AUDIENCE"]
   const codes = [...new Set([...sql.matchAll(/raise exception '([A-Z_]+)'/g)].map((m) => m[1]))].filter((c) => !androidOnly.includes(c))
   expect(codes.length).toBeGreaterThan(10)
   expect(codes.filter((c) => errorMessage({ message: c }) === errorMessage(null))).toEqual([])

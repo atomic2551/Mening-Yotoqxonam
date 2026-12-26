@@ -18,14 +18,14 @@ export default async function DashboardPage() {
       .eq("user_id", user.id).is("end_date", null).maybeSingle(),
     supabase.from("applications").select("id, status, created_at, admin_note, dormitories(name), rooms(room_number)")
       .eq("user_id", user.id).order("created_at", { ascending: false }).limit(10),
-    supabase.from("attendance").select("id, date, is_inside, distance_m, checked_at")
+    supabase.from("attendance").select("id, date, is_inside, excused, distance_m, checked_at")
       .eq("user_id", user.id).order("date", { ascending: false }).limit(30),
   ])
   const residency = unwrap(residencyRes)
   const applications = unwrap(applicationsRes)
   const attendance = unwrap(attendanceRes)
   const today = attendance.find((a) => a.date === todayInTashkent())
-  const statusOf = (inside: boolean) => (inside ? "present" : "absent")
+  const statusOf = (a: { is_inside: boolean; excused: boolean }) => (a.is_inside ? "present" : a.excused ? "excused" : "absent")
 
   return (
     <Page title={`Salom, ${profile?.full_name || user.email}`}>
@@ -44,7 +44,7 @@ export default async function DashboardPage() {
                       : `Android ilovada ${residency.dormitories.checkin_start.slice(0, 5)}-${residency.dormitories.checkin_end.slice(0, 5)} oralig'ida belgilang`}
                   </p>
                 </div>
-                <StatusBadge status={today ? statusOf(today.is_inside) : "missing"} />
+                <StatusBadge status={today ? statusOf(today) : "missing"} />
               </div>
             </div>
           ) : (
@@ -86,7 +86,7 @@ export default async function DashboardPage() {
                     <span>{formatUzDate(a.date)}</span>
                     <span className="flex items-center gap-3 text-muted-foreground">
                       {a.distance_m != null && `${a.distance_m} m`}
-                      <StatusBadge status={statusOf(a.is_inside)} />
+                      <StatusBadge status={statusOf(a)} />
                     </span>
                   </li>
                 ))}

@@ -4,7 +4,9 @@ Yotoqxona uchun onlayn ariza, xonalarga joylashtirish va kechki davomat tizimi.
 
 - **Talaba (veb):** yotoqxona va xonani ko'radi, ariza yuboradi, javobini va davomatini kuzatadi.
 - **Admin (veb):** yotoqxona va xonalarni kiritadi, arizani tasdiqlaydi, talabani ko'chiradi yoki chiqaradi, davomat hisobotini yuklab oladi.
-- **Talaba (Android):** belgilangan vaqtda bir tugma bilan davomat belgilaydi.
+- **Talaba (Android):** GPS bilan davomat belgilaydi, to'lov holatini ko'radi, navbat hisoboti va murojaat yuboradi, xabarnomalarni o'qiydi.
+- **Qavat sardori (Android):** o'z qavatining davomati, tozaligi, murojaatlari va xabarnomalarini boshqaradi, to'lovlarni faqat ko'radi.
+- **Admin (Android):** shu ishlarni barcha qavatlar bo'yicha qiladi, sardor tayinlaydi va qabul qilingan to'lovni qayd etadi.
 
 | Papka | Nima |
 | --- | --- |
@@ -35,6 +37,21 @@ npm run dev
 ### Haqiqiy telefonda sinash
 
 `local.properties` ga `supabase.url=http://127.0.0.1:54321` va lokal ochiq kalitni yozib, `./gradlew :app:assembleDebug` ni bajaring. Telefonda USB debugging'ni yoqing, kabelni ulang, `ishga-tushir.cmd` ishlab turganda `telefon.cmd` ni oching: u ilovani o'rnatadi va kabel orqali lokal bazaga ulaydi. Kabel uzilsa, buyruqni qayta bajaring.
+
+### Demo ma'lumot
+
+Ilovaning barcha bo'limlarini to'ldirilgan holda ko'rish uchun (faqat lokal baza, bir marta):
+
+```bash
+docker exec -i supabase_db_mening-yotoqxonam psql -U postgres -d postgres -v ON_ERROR_STOP=1 -1 < supabase/demo.sql
+```
+
+## Mobil bo'limlar qoidalari
+
+- **Qavat** xona raqamidan olinadi: 103 birinchi, 204 ikkinchi, 1204 o'n ikkinchi qavat. Boshqacha raqamlangan xonalar 1-qavatga tushadi.
+- **To'lov** faqat hisob-kitob, ilova pul o'tkazmaydi. Har oy uchun qarz xonaning narxidan hisoblanadi, narxsiz xonada qarz yozilmaydi. Hisob `dormitories.payments_from` sanasidan boshlanadi (standart: migratsiya qo'llangan yoki yotoqxona qo'shilgan oy).
+- **Navbat** qavatdagi odam yashaydigan xonalar bo'yicha har kuni bittaga suriladi. Hisobotni shu xona yashovchisi o'sha kuni bir marta topshiradi.
+- **Davomatni** admin va sardor qo'lda ham belgilay oladi (o'zinikini emas). Bunday yozuv saytdagi hisobotda "Qo'lda" deb ajratiladi.
 
 ## Mijozga o'rnatish
 
@@ -108,6 +125,8 @@ npx supabase@3 gen types typescript --local --schema public > web/src/lib/databa
 
 - GPS davomat tajribali firibgarga qarshi to'liq kafolat emas: oddiy soxta joylashuv ilovalari aniqlanadi, lekin root qilingan telefon aldashi mumkin.
 - Davomat oralig'i yarim tundan o'tolmaydi (masalan 22:00-01:00).
-- To'lovlar, SMS va push xabarnomalar yo'q. Ariza javobini talaba kabinetida ko'radi.
+- Onlayn to'lov, SMS va push xabarnomalar yo'q: xabarnoma ilova ochilganda ko'rinadi. Ariza javobini talaba kabinetida ko'radi.
+- To'lov, navbat, tozalik va xabarnoma bo'limlari faqat Android ilovada, saytda yo'q.
+- Navbat va tozalik rasmlari kichraytirilib bazada saqlanadi; foydalanuvchi ko'paysa, ularni fayl omboriga ko'chirish kerak.
 - Barcha adminlar barcha yotoqxonalarni ko'radi va boshqaradi.
 - Interfeys faqat o'zbek tilida.
