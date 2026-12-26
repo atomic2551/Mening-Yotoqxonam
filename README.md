@@ -16,6 +16,10 @@ Muhim qoidalar (kim nimani ko'radi, xona to'lganmi, masofa) bazada tekshiriladi,
 
 ## Lokal ishga tushirish
 
+**Windows:** `ishga-tushir.cmd` faylini ikki marta bosing. U Docker'ni, lokal bazani va saytni ochadi, kerak bo'lsa paketlarni o'rnatib, saytni yig'adi. Bazani to'xtatish: `.\ishga-tushir.cmd -Toxtat`.
+
+Qo'lda:
+
 Kerak: Node.js 22+, Docker. Android uchun: Android Studio va JDK 21 (Gradle uni o'zi topadi; bo'lmasa Android Studio, Settings, Build Tools, Gradle bo'limidan yuklab oling).
 
 ```bash
@@ -27,6 +31,10 @@ npm run dev
 ```
 
 `npx supabase@3 start` chiqargan ochiq kalitni `web/.env.local` ga yozing. Sayt: http://localhost:3000, tasdiqlash xatlari: http://127.0.0.1:54324.
+
+### Haqiqiy telefonda sinash
+
+`local.properties` ga `supabase.url=http://127.0.0.1:54321` va lokal ochiq kalitni yozib, `./gradlew :app:assembleDebug` ni bajaring. Telefonda USB debugging'ni yoqing, kabelni ulang, `ishga-tushir.cmd` ishlab turganda `telefon.cmd` ni oching: u ilovani o'rnatadi va kabel orqali lokal bazaga ulaydi. Kabel uzilsa, buyruqni qayta bajaring.
 
 ## Mijozga o'rnatish
 
