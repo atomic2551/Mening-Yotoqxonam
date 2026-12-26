@@ -10,6 +10,7 @@ import com.talabalar.turarjoy.data.BackendException
 import com.talabalar.turarjoy.data.LocationProvider
 import com.talabalar.turarjoy.data.PrefsSessionStore
 import com.talabalar.turarjoy.data.Residence
+import com.talabalar.turarjoy.data.ServiceRequest
 import com.talabalar.turarjoy.data.errorText
 import com.talabalar.turarjoy.data.isFake
 import kotlinx.coroutines.CancellationException
@@ -27,6 +28,7 @@ data class UiState(
     val loaded: Boolean = false,
     val residence: Residence? = null,
     val history: List<Attendance> = emptyList(),
+    val requests: List<ServiceRequest> = emptyList(),
     val error: String? = null,
 )
 
@@ -48,6 +50,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun refresh() = work { load() }
+
+    fun submitRequest(category: String, text: String, onSent: () -> Unit) = work {
+        io { backend.submitRequest(category, text) }
+        onSent()
+        load()
+    }
 
     fun logout() {
         job?.cancel()
@@ -71,8 +79,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun load() {
-        val (residence, history) = io { backend.residence() to backend.history() }
-        _state.update { if (it.loggedIn) it.copy(loaded = true, residence = residence, history = history) else it }
+        val (residence, history, requests) = io { Triple(backend.residence(), backend.history(), backend.requests()) }
+        _state.update {
+            if (it.loggedIn) it.copy(loaded = true, residence = residence, history = history, requests = requests) else it
+        }
     }
 
     private fun work(block: suspend () -> Unit) {

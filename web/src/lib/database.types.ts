@@ -91,6 +91,38 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"requests": {
+                  Row: {
+                    "admin_note": string | null,"body": string,"category": string,"created_at": string,"dormitory_id": string,"handled_by": string | null,"id": string,"room_id": string | null,"status": string,"updated_at": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "admin_note"?: string | null,"body": string,"category": string,"created_at"?: string,"dormitory_id": string,"handled_by"?: string | null,"id"?: string,"room_id"?: string | null,"status"?: string,"updated_at"?: string,"user_id": string
+                  }
+                  Update: {
+                    "admin_note"?: string | null,"body"?: string,"category"?: string,"created_at"?: string,"dormitory_id"?: string,"handled_by"?: string | null,"id"?: string,"room_id"?: string | null,"status"?: string,"updated_at"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "requests_dormitory_id_fkey"
+      columns: ["dormitory_id"]
+isOneToOne: false
+      referencedRelation: "dormitories"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "requests_room_id_fkey"
+      columns: ["room_id"]
+isOneToOne: false
+      referencedRelation: "rooms"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "requests_user_id_fkey"
+      columns: ["user_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"residencies": {
                   Row: {
                     "application_id": string | null,"created_at": string,"dormitory_id": string,"end_date": string | null,"id": string,"room_id": string,"start_date": string,"user_id": string
@@ -172,6 +204,9 @@ isOneToOne: false
 "check_in":
 { Args: { "p_accuracy_m": number,"p_is_mock"?: boolean,"p_latitude": number,"p_longitude": number }; Returns: Json
                            },
+"handle_request":
+{ Args: { "p_admin_note"?: string,"p_request_id": string,"p_status": string }; Returns: undefined
+                           },
 "is_admin":
 { Args: { "uid": string }; Returns: boolean
                            },
@@ -189,6 +224,9 @@ isOneToOne: false
                            },
 "submit_application":
 { Args: { "p_dormitory_id": string,"p_note"?: string,"p_room_id"?: string }; Returns: string
+                           },
+"submit_request":
+{ Args: { "p_body": string,"p_category": string }; Returns: string
                            },
 "transfer_resident":
 { Args: { "p_residency_id": string,"p_room_id": string }; Returns: string

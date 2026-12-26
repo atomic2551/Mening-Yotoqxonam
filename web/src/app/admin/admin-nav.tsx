@@ -9,6 +9,7 @@ const TABS = [
   ["/admin/applications", "Arizalar"],
   ["/admin/residents", "Yashovchilar"],
   ["/admin/attendance", "Davomat"],
+  ["/admin/requests", "So'rovlar"],
   ["/admin/dormitories", "Yotoqxonalar"],
   ["/admin/team", "Adminlar"],
 ] as const

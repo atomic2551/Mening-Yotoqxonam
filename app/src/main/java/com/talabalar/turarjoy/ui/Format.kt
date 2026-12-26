@@ -16,9 +16,14 @@ fun formatDate(iso: String): String {
     return "$day ${MONTHS[month - 1]} $year"
 }
 
-/** Server vaqti UTC: 2026-12-24T19:30:00.123+00:00 -> 00:30 */
+private fun parseUtc(utcIso: String): Date? =
+    SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.parse(utcIso.take(19))
+
+/** Server vaqti UTC: 2026-12-24T19:30:00.123+00:00 -> 2026-12-25 (Toshkent) */
+fun utcDate(utcIso: String): String = parseUtc(utcIso)?.let(::today) ?: utcIso.take(10)
+
+/** 2026-12-24T19:30:00.123+00:00 -> 00:30 */
 fun formatTime(utcIso: String): String {
-    val parser = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
-    val time = parser.parse(utcIso.take(19)) ?: return ""
+    val time = parseUtc(utcIso) ?: return ""
     return SimpleDateFormat("HH:mm", Locale.US).apply { timeZone = TASHKENT }.format(time)
 }

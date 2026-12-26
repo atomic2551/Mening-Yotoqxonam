@@ -10,6 +10,7 @@ import com.talabalar.turarjoy.data.errorText
 import com.talabalar.turarjoy.ui.formatDate
 import com.talabalar.turarjoy.ui.formatTime
 import com.talabalar.turarjoy.ui.today
+import com.talabalar.turarjoy.ui.utcDate
 import java.io.IOException
 import java.util.Date
 import org.json.JSONObject
@@ -58,6 +59,18 @@ class BackendTest {
         assertEquals(11, result.distanceMeters)
         assertEquals("Bearer old", http.calls[0].second["Authorization"])
         assertFalse(JSONObject(http.calls[0].third!!).getBoolean("p_is_mock"))
+    }
+
+    @Test fun requestIsSentAndListed() {
+        val row = """{"id":"r1","category":"repair","body":"Jo'mrak","status":"done","admin_note":null,"created_at":"2026-12-26T10:00:00+00:00"}"""
+        val http = FakeHttp(HttpResponse(200, "\"r1\""), HttpResponse(200, "[$row]"))
+        val backend = backend(MemoryStore(valid), http)
+        backend.submitRequest("repair", "Jo'mrak")
+        assertEquals("Jo'mrak", JSONObject(http.calls[0].third!!).getString("p_body"))
+        val request = backend.requests().single()
+        assertEquals("done", request.status)
+        assertNull(request.adminNote)
+        assertTrue("user_id=eq.u1" in http.calls[1].first)
     }
 
     @Test fun databaseErrorCodeIsKept() {
@@ -113,6 +126,7 @@ class BackendTest {
     @Test fun datesUseTashkentTime() {
         assertEquals("2026-12-25", today(Date(1_798_140_600_000))) // 2026-12-24T19:30:00Z
         assertEquals("00:30", formatTime("2026-12-24T19:30:00.123+00:00"))
+        assertEquals("2026-12-25", utcDate("2026-12-24T19:30:00.123+00:00"))
         assertEquals("5 yan 2026", formatDate("2026-01-05"))
     }
 }

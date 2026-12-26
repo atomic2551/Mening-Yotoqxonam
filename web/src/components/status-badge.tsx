@@ -7,6 +7,9 @@ const STATUS = {
   cancelled: { label: "Bekor qilingan", variant: "secondary" },
   present: { label: "Bor", variant: "success" },
   absent: { label: "Hududda emas", variant: "destructive" },
+  new: { label: "Yangi", variant: "secondary" },
+  in_progress: { label: "Bajarilmoqda", variant: "default" },
+  done: { label: "Bajarilgan", variant: "success" },
   missing: { label: "Belgilanmagan", variant: "outline" },
 } as const
 

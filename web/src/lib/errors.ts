@@ -14,6 +14,7 @@ const MESSAGES: Record<string, string> = {
   APPLICATION_NOT_PENDING: "Bu ariza allaqachon ko'rib chiqilgan.",
   REASON_REQUIRED: "Rad etish sababini yozing.",
   RESIDENCY_NOT_ACTIVE: "Bu talaba allaqachon chiqarilgan.",
+  REQUEST_CLOSED: "Bu so'rov allaqachon yopilgan.",
   SAME_ROOM: "Talaba shu xonaning o'zida yashaydi.",
   USER_NOT_FOUND: "Bunday tasdiqlangan email topilmadi. Avval ro'yxatdan o'tishi kerak.",
   CANNOT_CHANGE_SELF: "O'z huquqingizni o'zingiz o'zgartira olmaysiz.",

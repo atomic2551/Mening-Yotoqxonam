@@ -8,6 +8,8 @@ import org.json.JSONObject
 data class Residence(val dormitory: String, val room: String, val checkInStart: String, val checkInEnd: String)
 data class Attendance(val date: String, val isInside: Boolean, val distanceMeters: Int?, val checkedAt: String)
 
+data class ServiceRequest(val id: String, val category: String, val body: String, val status: String, val adminNote: String?, val createdAt: String)
+
 /** [code] baza funksiyasi yoki Supabase Auth qaytargan barqaror xato kodi. */
 class BackendException(val code: String) : Exception(code)
 
@@ -63,6 +65,28 @@ class Backend(
             .put("p_latitude", latitude).put("p_longitude", longitude)
             .put("p_accuracy_m", accuracyMeters.toDouble()).put("p_is_mock", isMock)
         return parseAttendance(JSONObject(authorized("POST", body.toString()) { "/rest/v1/rpc/check_in" }))
+    }
+
+    fun requests(): List<ServiceRequest> {
+        val rows = JSONArray(
+            authorized("GET") { "/rest/v1/requests?select=id,category,body,status,admin_note,created_at&order=created_at.desc&limit=30&user_id=eq.${it.userId}" },
+        )
+        return List(rows.length()) {
+            val row = rows.getJSONObject(it)
+            ServiceRequest(
+                id = row.getString("id"),
+                category = row.getString("category"),
+                body = row.getString("body"),
+                status = row.getString("status"),
+                adminNote = if (row.isNull("admin_note")) null else row.getString("admin_note"),
+                createdAt = row.getString("created_at"),
+            )
+        }
+    }
+
+    fun submitRequest(category: String, text: String) {
+        val body = JSONObject().put("p_category", category).put("p_body", text)
+        authorized("POST", body.toString()) { "/rest/v1/rpc/submit_request" }
     }
 
     private fun authorized(method: String, body: String? = null, path: (Session) -> String): String {
@@ -150,6 +174,9 @@ fun errorText(error: Throwable): String = when (error) {
         "MOCK_LOCATION" -> "Soxta joylashuv ilovasi aniqlandi. Uni o'chirib, qayta urining."
         "LOW_ACCURACY" -> "Joylashuv aniq emas. Aniq joylashuvga ruxsat bering va deraza yoniga boring."
         "INVALID_LOCATION" -> "Joylashuv noto'g'ri aniqlandi. Qayta urining."
+        "BODY_REQUIRED" -> "Muammoni yozing."
+        "BODY_TOO_LONG" -> "Matn 1000 belgidan oshmasin."
+        "TOO_MANY_REQUESTS" -> "Sizda 5 ta ochiq so'rov bor. Avval ularning javobini kuting."
         else -> "Serverda xatolik. Birozdan keyin qayta urining."
     }
     is IOException -> "Internet yo'q. Ulanishni tekshirib, qayta urining."

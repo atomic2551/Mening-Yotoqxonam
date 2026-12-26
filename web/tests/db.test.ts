@@ -86,7 +86,7 @@ describe.each([["ochiq", true], ["yopiq", false]])("standart ruxsatlar %s", (_, 
     it("talaba boshqalarning ma'lumotini ko'rmaydi", async () => {
       await approve(await apply(VALI))
       await checkIn(VALI)
-      for (const t of ["applications", "residencies", "attendance"]) expect(await as(ALI, `select * from ${t}`)).toEqual([])
+      for (const t of ["applications", "residencies", "attendance", "requests"]) expect(await as(ALI, `select * from ${t}`)).toEqual([])
       expect(await as(ALI, "select id from profiles")).toEqual([{ id: ALI }])
       await expect(as(ALI, "select * from attendance_report($1, current_date)", [MIXED])).rejects.toThrow("NOT_ADMIN")
     })
@@ -113,7 +113,7 @@ describe.each([["ochiq", true], ["yopiq", false]])("standart ruxsatlar %s", (_, 
       await db.exec(`update dormitories set is_active=false where id='${FEMALE}'`)
       expect(await as(null, "select id from dormitories")).toEqual([{ id: MIXED }])
       expect(await as(null, `select id from rooms where dormitory_id='${FEMALE}'`)).toEqual([])
-      for (const t of ["profiles", "applications", "residencies", "attendance"]) {
+      for (const t of ["profiles", "applications", "residencies", "attendance", "requests"]) {
         await expect(as(null, `select * from ${t}`)).rejects.toThrow(/permission denied/)
       }
       await expect(as(null, "select submit_application($1)", [MIXED])).rejects.toThrow(/permission denied/)
@@ -222,6 +222,42 @@ describe.each([["ochiq", true], ["yopiq", false]])("standart ruxsatlar %s", (_, 
         { full_name: "Ali", room_number: "101", status: "present" },
         { full_name: "Vali", room_number: "102", status: "missing" },
       ])
+    })
+  })
+
+  describe("so'rovlar", () => {
+    const send = async (uid: string, body = "Jo'mrak oqyapti", category = "repair") =>
+      (await as<{ id: string }>(uid, "select submit_request($1,$2) as id", [category, body]))[0].id
+    const handle = (uid: string, id: string, status: string, note: string | null = null) =>
+      as(uid, "select handle_request($1,$2,$3)", [id, status, note])
+
+    it("faqat yashovchi yuboradi, xonasi avtomatik yoziladi, boshqalar ko'rmaydi", async () => {
+      await expect(send(ALI)).rejects.toThrow("NOT_RESIDENT")
+      await approve(await apply(ALI))
+      const id = await send(ALI, "  Chiroq yonmayapti ")
+      expect(await as(ALI, "select body, status, room_id from requests")).toEqual([{ body: "Chiroq yonmayapti", status: "new", room_id: ROOM }])
+      expect(await as(VALI, "select id from requests")).toEqual([])
+      expect(await as(ADMIN, "select id from requests")).toEqual([{ id }])
+    })
+    it("noto'g'ri matn, tur va ortiqcha so'rov rad etiladi", async () => {
+      await approve(await apply(ALI))
+      await expect(send(ALI, "   ")).rejects.toThrow("BODY_REQUIRED")
+      await expect(send(ALI, "x".repeat(1001))).rejects.toThrow("BODY_TOO_LONG")
+      await expect(send(ALI, "x", "pul")).rejects.toThrow("INVALID_CATEGORY")
+      for (let i = 0; i < 5; i++) await send(ALI)
+      await expect(send(ALI)).rejects.toThrow("TOO_MANY_REQUESTS")
+      await expect(as(ALI, "update requests set status='done'")).rejects.toThrow(/permission denied/)
+    })
+    it("admin holatini o'zgartiradi, yopilgani qayta ochilmaydi", async () => {
+      await approve(await apply(ALI))
+      const id = await send(ALI)
+      await expect(handle(ALI, id, "done")).rejects.toThrow("NOT_ADMIN")
+      await expect(handle(ADMIN, id, "rejected")).rejects.toThrow("REASON_REQUIRED")
+      await expect(handle(ADMIN, id, "new")).rejects.toThrow("INVALID_STATUS")
+      await handle(ADMIN, id, "in_progress", "Ertaga usta keladi")
+      await handle(ADMIN, id, "done")
+      expect(await as(ALI, "select status, admin_note from requests")).toEqual([{ status: "done", admin_note: "Ertaga usta keladi" }])
+      await expect(handle(ADMIN, id, "rejected", "kech")).rejects.toThrow("REQUEST_CLOSED")
     })
   })
 

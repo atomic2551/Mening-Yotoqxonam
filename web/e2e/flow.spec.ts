@@ -145,6 +145,21 @@ test("talaba ro'yxatdan o'tib, joylashadi va davomat belgilaydi", async ({ brows
     expect((await download).suggestedFilename()).toMatch(/^davomat-.*\.csv$/)
   })
 
+  await test.step("yashovchi so'rovi adminga yetib boradi va javob oladi", async () => {
+    const mobile = createClient(URL, ANON_KEY, { auth: { persistSession: false } })
+    expect((await mobile.auth.signInWithPassword({ email: aliEmail, password: PASSWORD })).error).toBeNull()
+    expect((await mobile.rpc("submit_request", { p_category: "repair", p_body: "Jo'mrak oqyapti" })).error).toBeNull()
+    await admin.goto(`/admin/requests?q=${aliEmail}`)
+    const card = admin.getByRole("listitem").filter({ hasText: "Jo'mrak oqyapti" })
+    await expect(card).toContainText(`Ta'mirlash: ${dormName}, 101-xona`)
+    await card.getByRole("button", { name: "Rad etish" }).click()
+    await expect(card.getByRole("alert")).toHaveText("Rad etish sababini yozing.")
+    await card.getByLabel("Talabaga javob").fill("Usta bugun keladi")
+    await card.getByRole("button", { name: "Bajarildi" }).click()
+    await expect(card).toHaveCount(0)
+    expect((await mobile.from("requests").select("status, admin_note")).data).toEqual([{ status: "done", admin_note: "Usta bugun keladi" }])
+  })
+
   await test.step("ko'chirish va chiqarish", async () => {
     await admin.goto(`/admin/residents?q=${aliEmail}`)
     await admin.getByLabel(/boshqa xonaga/).selectOption({ label: "102-xona" })
