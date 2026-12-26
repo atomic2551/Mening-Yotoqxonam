@@ -13,3 +13,11 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# Imzo va maxfiy sozlamalar
+*.jks
+*.keystore
+keystore.properties
+
+# Lokal demo parollari
+demo-hisoblar.txt

@@ -1,33 +1,18 @@
 import Link from "next/link"
-import { MapPin, Star, Users } from "lucide-react"
+import type { Metadata } from "next"
+import { MapPin, Users } from "lucide-react"
 import { SiteHeader } from "@/components/site-header"
-import { createClient } from "@/lib/supabase/server"
+import { getSession, unwrap } from "@/lib/auth"
 import { Badge } from "@/components/ui/badge"
+import { formatSum } from "@/lib/utils"
 
-export const dynamic = "force-dynamic"
-
-type Dormitory = {
-  id: string
-  name: string
-  university: string
-  address: string | null
-  image_url: string | null
-  price_min: number | null
-  price_max: number | null
-  rating: number | null
-  total_capacity: number
-  available_spots: number
-  gender: "male" | "female" | "mixed"
-}
+export const metadata: Metadata = { title: "Yotoqxonalar" }
 
 export default async function DormitoriesPage() {
-  const supabase = await createClient()
-  const { data: dormitories } = await supabase
-    .from("dormitories")
-    .select("*")
-    .order("rating", { ascending: false })
-
-  const list = (dormitories ?? []) as Dormitory[]
+  const { supabase } = await getSession()
+  const list = unwrap(
+    await supabase.from("dormitories").select("*").eq("is_active", true).order("available_spots", { ascending: false }).order("name"),
+  )
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -68,6 +53,8 @@ export default async function DormitoriesPage() {
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
                         src={d.image_url}
+                        loading="lazy"
+                        referrerPolicy="no-referrer"
                         alt={d.name}
                         className="h-full w-full object-cover transition-transform group-hover:scale-105"
                       />
@@ -77,7 +64,7 @@ export default async function DormitoriesPage() {
                       </div>
                     )}
                     <div className="absolute left-3 top-3 flex gap-2">
-                      <Badge variant="success">
+                      <Badge variant={d.available_spots > 0 ? "success" : "secondary"}>
                         {d.available_spots} bo&apos;sh joy
                       </Badge>
                       {d.gender !== "mixed" && (
@@ -98,14 +85,6 @@ export default async function DormitoriesPage() {
                           {d.university}
                         </p>
                       </div>
-                      {d.rating != null && (
-                        <div className="flex items-center gap-1 text-sm shrink-0">
-                          <Star className="h-4 w-4 fill-primary text-primary" />
-                          <span className="font-medium">
-                            {Number(d.rating).toFixed(1)}
-                          </span>
-                        </div>
-                      )}
                     </div>
 
                     {d.address && (
@@ -123,11 +102,11 @@ export default async function DormitoriesPage() {
                       {d.price_min != null && (
                         <div className="text-sm">
                           <span className="font-semibold">
-                            {Number(d.price_min).toLocaleString("uz-UZ")}
+                            {formatSum(d.price_min)}
                           </span>
                           <span className="text-muted-foreground">
                             {" "}
-                            so&apos;m/oy
+                            so&apos;mdan/oy
                           </span>
                         </div>
                       )}
