@@ -70,7 +70,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun login(email: String, password: String) = act(success = null, reload = false) {
         backend.dormitoryId = null
-        io { backend.login(email.trim(), password) }
+        // Faqat sinov versiyasida: "admin" yozilsa, lokal demo hisob tushuniladi.
+        val address = email.trim().let { if (BuildConfig.DEBUG && '@' !in it) "$it@yotoqxona.test" else it }
+        io { backend.login(address, password) }
         _state.update { it.copy(loggedIn = true) }
     }
 
